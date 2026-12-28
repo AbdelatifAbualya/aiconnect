@@ -29,6 +29,23 @@ async function loadPdf(bytes: ArrayBuffer): Promise<PdfLoading> {
   return pdfjs.getDocument({ data: new Uint8Array(bytes) });
 }
 
+// Whether the PDF opens only with a password, as many bank statements do. The entry `/Encrypt` stands unencrypted in
+// every encrypted PDF, so pdf.js loads for those alone, and says which ones open without a password, as a PDF locked
+// against editing does. A PDF that pdf.js could not check for another reason counts as open.
+export async function needsPassword(file: Blob): Promise<boolean> {
+  const bytes = await file.arrayBuffer();
+  if (!new TextDecoder('latin1').decode(bytes).includes('/Encrypt')) {
+    return false;
+  }
+  try {
+    const loading = await loadPdf(bytes);
+    await loading.promise.finally(() => loading.destroy());
+    return false;
+  } catch (error) {
+    return error instanceof Error && error.name === 'PasswordException';
+  }
+}
+
 async function pageText(page: PdfPage): Promise<string> {
   const content = await page.getTextContent();
   return content.items
